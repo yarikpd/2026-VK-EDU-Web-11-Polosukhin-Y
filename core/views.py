@@ -1,13 +1,22 @@
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView as DjangoLoginView, LogoutView as DjangoLogoutView
+from django.http import JsonResponse
 from django.urls import reverse_lazy
 from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
-from django.views.generic import FormView, UpdateView
+from django.views.generic import FormView, UpdateView, View
 
 from .forms import LoginForm, ProfileForm, SignupForm
+from .services import generate_centrifugo_token
 
+
+@method_decorator(never_cache, name='dispatch')
+class CentrifugoTokenView(View):
+    def get(self, request, *args, **kwargs):
+        token = generate_centrifugo_token(request.user)
+        return JsonResponse({'token': token})
 
 class LoginView(DjangoLoginView):
     template_name = 'login.html'

@@ -102,20 +102,6 @@ services:
         condition: service_healthy
       askvk_django:
         condition: service_started
-    develop:
-      watch:
-        - action: restart
-          path: ./AskVK
-        - action: restart
-          path: ./core
-          ignore:
-            - "**/__pycache__/"
-            - migrations/
-        - action: restart
-          path: ./questions
-          ignore:
-            - "**/__pycache__/"
-            - migrations/
     restart: unless-stopped
 
   askvk_celery_beat:
@@ -136,20 +122,6 @@ services:
         condition: service_healthy
       askvk_django:
         condition: service_started
-    develop:
-      watch:
-        - action: restart
-          path: ./AskVK
-        - action: restart
-          path: ./core
-          ignore:
-            - "**/__pycache__/"
-            - migrations/
-        - action: restart
-          path: ./questions
-          ignore:
-            - "**/__pycache__/"
-            - migrations/
     restart: unless-stopped
 
   askvk_nginx:

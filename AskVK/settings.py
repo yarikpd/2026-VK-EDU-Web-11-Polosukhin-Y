@@ -144,6 +144,8 @@ MAILERS = {
     },
 }
 
+# REDIS
+
 REDIS_DB_URL = (
     f"redis://{quote(os.getenv('REDIS_USER', ''), safe='')}:"
     f"{quote(os.getenv('REDIS_USER_PASSWORD', ''), safe='')}@"
@@ -159,6 +161,8 @@ CACHES = {
         "TIMEOUT": 60 * 10,
     }
 }
+
+# Celery
 
 CELERY_BROKER_URL = f"{REDIS_DB_URL}/{os.getenv('REDIS_BROKER_DB')}"
 CELERY_RESULT_BACKEND = f"{REDIS_DB_URL}/{os.getenv('REDIS_BEAT_DB')}"
@@ -176,3 +180,11 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': 60 * 5,
     },
 }
+
+# Centrifugo
+
+CENTRIFUGO_HOST = os.environ['CENTRIFUGO_HOST']
+CENTRIFUGO_PORT = os.environ['CENTRIFUGO_PORT']
+CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY = os.environ['CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY']
+CENTRIFUGO_HTTP_API_KEY = os.environ['CENTRIFUGO_HTTP_API_KEY']
+CENTRIFUGO_TOKEN_TTL = int(os.getenv('CENTRIFUGO_TOKEN_TTL', '900'))

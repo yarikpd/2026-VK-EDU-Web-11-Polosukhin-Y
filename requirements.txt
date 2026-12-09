@@ -11,3 +11,4 @@ redis~=6.4.0
 celery[redis]~=5.7.0
 celery-redbeat~=2.4.2
 packaging~=26.3
+PyJWT~=2.15.1
