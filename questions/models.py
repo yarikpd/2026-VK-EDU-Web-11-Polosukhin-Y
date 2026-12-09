@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Coalesce
 from django.urls import reverse
+from django.utils import timezone
 
 from .validators import validate_tag_name
 
@@ -17,6 +20,9 @@ class TagManager(models.Manager['Tag']):
     def popular(self) -> models.QuerySet['Tag']:
         return self.get_queryset().annotate(
             question_count=models.Count('questions'),
+            filter=models.Q(
+                questions__created_at__gte=timezone.now() - timedelta(days=90)
+            )
         ).filter(question_count__gt=0).order_by('-question_count', 'name')
 
 
