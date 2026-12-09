@@ -163,6 +163,19 @@ services:
       - "80:80"
     depends_on:
       - askvk_django
+      - askvk_centrifugo
+    restart: unless-stopped
+
+  askvk_centrifugo:
+    container_name: askvk_centrifugo
+    image: centrifugo/centrifugo:v6.9.7
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./centrifugo/config.json:/centrifugo/config.json:ro
+    env_file:
+      - .env.docker
+    command: ["centrifugo", "-c", "/centrifugo/config.json"]
     restart: unless-stopped
 
 volumes:
