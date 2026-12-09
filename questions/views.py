@@ -2,6 +2,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.paginator import InvalidPage, Page, Paginator
+from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
@@ -11,6 +12,7 @@ from django.views.generic import FormView, TemplateView, View
 
 from .forms import AcceptedAnswerForm, AnswerForm, QuestionForm, VoteForm
 from .models import Answer, Question, Tag
+from .tasks import publish_new_answer
 
 
 def paginate(objects_list: list, request: HttpRequest, per_page: int = 10) -> Page:
@@ -78,6 +80,10 @@ class QuestionView(FormView):
 
     def form_valid(self, form):
         answer = form.save()
+        transaction.on_commit(
+            lambda: publish_new_answer.delay(answer.question_id, answer.pk),
+            robust=True,
+        )
         page = Answer.objects.page_for(answer, self.answers_per_page)
         url = self.question.get_absolute_url()
         if page > 1:
