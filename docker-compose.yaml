@@ -33,7 +33,7 @@ services:
         echo "appendonly yes" >> /usr/local/etc/redis/redis.conf &&
         echo "appendfsync everysec" >> /usr/local/etc/redis/redis.conf &&
         echo "user default on >$$REDIS_PASSWORD ~* +@all" > /usr/local/etc/redis/users.acl &&
-        echo "user $$REDIS_USER on >$$REDIS_USER_PASSWORD ~* +@all" >> /usr/local/etc/redis/users.acl &&
+        echo "user $$REDIS_USER on >$$REDIS_USER_PASSWORD ~* &* +@all" >> /usr/local/etc/redis/users.acl &&
         redis-server /usr/local/etc/redis/redis.conf --aclfile /usr/local/etc/redis/users.acl
       '
     healthcheck:
@@ -82,6 +82,74 @@ services:
           path: ./scripts/entry.sh
         - action: restart
           path: ./static
+    restart: unless-stopped
+
+  askvk_celery_worker:
+    container_name: askvk_celery_worker
+    volumes:
+      - ./:/app
+    build:
+      context: .
+      target: development
+    entrypoint: []
+    command: ["celery", "-A", "AskVK", "worker", "--loglevel=INFO", "--concurrency=2"]
+    env_file:
+      - .env.docker
+    depends_on:
+      askvk_postgres:
+        condition: service_healthy
+      askvk_redis:
+        condition: service_healthy
+      askvk_django:
+        condition: service_started
+    develop:
+      watch:
+        - action: restart
+          path: ./AskVK
+        - action: restart
+          path: ./core
+          ignore:
+            - "**/__pycache__/"
+            - migrations/
+        - action: restart
+          path: ./questions
+          ignore:
+            - "**/__pycache__/"
+            - migrations/
+    restart: unless-stopped
+
+  askvk_celery_beat:
+    container_name: askvk_celery_beat
+    volumes:
+      - ./:/app
+    build:
+      context: .
+      target: development
+    entrypoint: [ ]
+    command: [ "celery", "-A", "AskVK", "beat", "--loglevel=INFO" ]
+    env_file:
+      - .env.docker
+    depends_on:
+      askvk_postgres:
+        condition: service_healthy
+      askvk_redis:
+        condition: service_healthy
+      askvk_django:
+        condition: service_started
+    develop:
+      watch:
+        - action: restart
+          path: ./AskVK
+        - action: restart
+          path: ./core
+          ignore:
+            - "**/__pycache__/"
+            - migrations/
+        - action: restart
+          path: ./questions
+          ignore:
+            - "**/__pycache__/"
+            - migrations/
     restart: unless-stopped
 
   askvk_nginx:

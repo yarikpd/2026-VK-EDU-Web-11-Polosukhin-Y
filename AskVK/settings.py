@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -143,12 +144,35 @@ MAILERS = {
     },
 }
 
+REDIS_DB_URL = (
+    f"redis://{quote(os.getenv('REDIS_USER', ''), safe='')}:"
+    f"{quote(os.getenv('REDIS_USER_PASSWORD', ''), safe='')}@"
+    f"{os.getenv('REDIS_HOST')}:{os.getenv('REDIS_PORT')}"
+)
 CACHES = {
     "default": {
         "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": f"redis://{os.getenv('REDIS_USER')}:{os.getenv('REDIS_USER_PASSWORD')}@{os.getenv('REDIS_HOST')}:{os.getenv('REDIS_PORT')}/{os.getenv('CACHE_REDIS_DB')}",
+        "LOCATION": f"{REDIS_DB_URL}/{os.getenv('REDIS_CACHE_DB')}",
         "OPTIONS": {
             "CLIENT_CLASS": "django_redis.client.DefaultClient",
         },
+        "TIMEOUT": 60 * 10,
     }
+}
+
+CELERY_BROKER_URL = f"{REDIS_DB_URL}/{os.getenv('REDIS_BROKER_DB')}"
+CELERY_RESULT_BACKEND = f"{REDIS_DB_URL}/{os.getenv('REDIS_BEAT_DB')}"
+CELERY_BEAT_SCHEDULER = 'redbeat.RedBeatScheduler'
+CELERY_REDBEAT_REDIS_URL = f"{REDIS_DB_URL}/{os.getenv('REDIS_BEAT_DB')}"
+CELERY_TIMEZONE = TIME_ZONE
+
+CELERY_BEAT_SCHEDULE = {
+    'refresh-popular-tags': {
+        'task': 'questions.tasks.refresh_popular_tags',
+        'schedule': 60 * 5,
+    },
+    'refresh-popular-members': {
+        'task': 'questions.tasks.refresh_popular_members',
+        'schedule': 60 * 5,
+    },
 }

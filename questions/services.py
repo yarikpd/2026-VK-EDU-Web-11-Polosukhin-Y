@@ -26,10 +26,10 @@ def calculate_popular_members() -> list[User]:
     return list(members[:10])
 
 def get_popular_tags() -> list[Tag]:
-    return cast(list[Tag], cache.get_or_set('sidebar:popular_tags', calculate_popular_tags, 5 * 60))
+    return cast(list[Tag], cache.get_or_set('sidebar:popular_tags', calculate_popular_tags))
 
 def get_popular_members() -> list[User]:
-    return cast(list[User], cache.get_or_set('sidebar:popular_members', calculate_popular_members, 5 * 60))
+    return cast(list[User], cache.get_or_set('sidebar:popular_members', calculate_popular_members))
 
 def invalidate_sidebar_cache():
     cache.delete_many(['sidebar:popular_tags', 'sidebar:popular_members'])

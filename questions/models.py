@@ -19,9 +19,11 @@ def with_user_vote(queryset, votes, user):
 class TagManager(models.Manager['Tag']):
     def popular(self) -> models.QuerySet['Tag']:
         return self.get_queryset().annotate(
-            question_count=models.Count('questions'),
-            filter=models.Q(
-                questions__created_at__gte=timezone.now() - timedelta(days=90)
+            question_count=models.Count(
+                'questions',
+                filter=models.Q(
+                    questions__created_at__gte=timezone.now() - timedelta(days=90)
+                )
             )
         ).filter(question_count__gt=0).order_by('-question_count', 'name')
 
