@@ -35,11 +35,29 @@ class IndexView(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        questions_list = Question.objects.new(self.request.user)
+        query = self.request.GET.get('q', '').strip()[:150]
+        questions_list = (
+            Question.objects.search(query, self.request.user)
+            if query else Question.objects.new(self.request.user)
+        )
+        context['search_query'] = query
 
         context['page_obj'] = paginate(questions_list, self.request, self.questions_per_page)
 
         return context
+
+
+class SearchSuggestionsView(View):
+    def get(self, request):
+        query = request.GET.get('q', '').strip()[:150]
+        if len(query) < 2:
+            return JsonResponse({'results': []})
+
+        questions = Question.objects.search(query, suggestions=True).only('id', 'title')[:8]
+        return JsonResponse({'results': [
+            {'title': question.title, 'url': question.get_absolute_url()}
+            for question in questions
+        ]})
 
 
 class AskView(LoginRequiredMixin, FormView):

@@ -1,6 +1,9 @@
+import re
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 from django.db import models
 from django.db.models.functions import Coalesce
 from django.urls import reverse
@@ -51,6 +54,10 @@ class Tag(models.Model):
         return self.name
 
 
+def question_search_vector():
+    return SearchVector('title', config='simple', weight='A') + SearchVector('text', config='simple', weight='B')
+
+
 class QuestionManager(models.Manager['Question']):
     def for_display(self, user=None) -> models.QuerySet['Question']:
         votes = QuestionVote.objects.filter(question_id=models.OuterRef('pk'))
@@ -61,6 +68,23 @@ class QuestionManager(models.Manager['Question']):
             answers_count=Coalesce(models.Subquery(answer_counts), 0),
         )
         return with_user_vote(queryset, votes, user)
+
+    def search(self, query: str, user=None, *, suggestions=False) -> models.QuerySet['Question']:
+        words = re.findall(r'[^\W_]+', query[:150])
+        if not words:
+            return self.none()
+        search_query = SearchQuery(
+            ' & '.join(f'{word}:*' for word in words),
+            config='simple',
+            search_type='raw',
+        )
+        vector = question_search_vector()
+        queryset = self.get_queryset() if suggestions else self.for_display(user)
+        return queryset.alias(search_vector=vector).filter(
+            search_vector=search_query,
+        ).annotate(
+            search_rank=SearchRank(vector, search_query),
+        ).order_by('-search_rank', '-created_at', '-pk')
 
     def new(self, user=None) -> models.QuerySet['Question']:
         return self.for_display(user).order_by('-created_at', '-pk')
@@ -106,6 +130,7 @@ class Question(models.Model):
         indexes = [
             models.Index(fields=['-created_at', '-id'], name='question_new_idx'),
             models.Index(fields=['-rating', '-created_at', '-id'], name='question_hot_idx'),
+            GinIndex(question_search_vector(), name='question_search_gin'),
         ]
         verbose_name = 'вопрос'
         verbose_name_plural = 'вопросы'
