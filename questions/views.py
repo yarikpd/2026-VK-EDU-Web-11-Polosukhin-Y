@@ -15,7 +15,7 @@ from django.views.generic import FormView, TemplateView, View
 
 from .forms import AcceptedAnswerForm, AnswerForm, QuestionForm, VoteForm
 from .models import Answer, Question, Tag
-from .tasks import publish_new_answer
+from .tasks import publish_new_answer, send_new_answer_email
 
 
 def paginate(objects_list: list, request: HttpRequest, per_page: int = 10) -> Page:
@@ -86,6 +86,10 @@ class QuestionView(FormView):
         answer = form.save()
         transaction.on_commit(
             lambda: publish_new_answer.delay(answer.question_id, answer.pk),
+            robust=True,
+        )
+        transaction.on_commit(
+            lambda: send_new_answer_email.delay(answer.pk),
             robust=True,
         )
         page = Answer.objects.page_for(answer, self.answers_per_page)

@@ -62,6 +62,8 @@ services:
         condition: service_healthy
       askvk_redis:
         condition: service_healthy
+      askvk_maildev:
+        condition: service_started
     develop:
       watch:
         - action: restart
@@ -101,6 +103,8 @@ services:
       askvk_redis:
         condition: service_healthy
       askvk_django:
+        condition: service_started
+      askvk_maildev:
         condition: service_started
     restart: unless-stopped
 
@@ -148,6 +152,14 @@ services:
     env_file:
       - .env.docker
     command: ["centrifugo", "-c", "/centrifugo/config.json"]
+    restart: unless-stopped
+
+  askvk_maildev:
+    container_name: askvk_maildev
+    image: maildev/maildev:3.0.0
+    ports:
+      - "1080:1080"
+      - "1025:1025"
     restart: unless-stopped
 
 volumes:

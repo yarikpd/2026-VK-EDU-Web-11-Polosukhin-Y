@@ -140,9 +140,16 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": os.environ['EMAIL_HOST'],
+            "port": int(os.environ['EMAIL_PORT']),
+            "use_tls": os.getenv('EMAIL_USE_TLS', 'False') == 'True',
+            "timeout": int(os.getenv('EMAIL_TIMEOUT', '5')),
+        },
     },
 }
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@askvk.local')
 
 # REDIS
 
