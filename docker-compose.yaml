@@ -81,6 +81,8 @@ services:
         - action: restart
           path: ./templates
         - action: restart
+          path: ./gunicorn.conf.py
+        - action: restart
           path: ./scripts/entry.sh
         - action: restart
           path: ./static
@@ -128,18 +130,33 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  askvk_wsgi:
+    container_name: askvk_wsgi
+    build:
+      context: .
+      target: development
+    volumes:
+      - ./wsgi_demo:/app/wsgi_demo:ro
+      - ./static:/app/static:ro
+    entrypoint: []
+    command: ["gunicorn", "--config", "wsgi_demo/gunicorn.conf.py", "wsgi_demo.application:application"]
+    ports:
+      - "127.0.0.1:8081:8081"
+    restart: unless-stopped
+
   askvk_nginx:
     container_name: askvk_nginx
     build: ./nginx
     volumes:
       - static_data:/static:ro
-      - ./media:/media:ro
+      - ./media:/uploads:ro
       - nginx_logs:/var/log/nginx
     ports:
       - "80:80"
     depends_on:
       - askvk_django
       - askvk_centrifugo
+      - askvk_wsgi
     restart: unless-stopped
 
   askvk_centrifugo:
