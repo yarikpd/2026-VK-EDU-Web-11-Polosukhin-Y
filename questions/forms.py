@@ -3,6 +3,7 @@ from django.db import transaction
 from django.db.models import Sum
 
 from .models import Answer, Question, Tag
+from .services import invalidate_sidebar_cache
 from .validators import validate_tag_name
 
 
@@ -46,7 +47,12 @@ class QuestionForm(forms.ModelForm):
 
     @transaction.atomic
     def save(self, commit=True):
-        return super().save(commit=commit)
+        save_data = super().save(commit=commit)
+
+        if commit:
+            transaction.on_commit(invalidate_sidebar_cache)
+
+        return save_data
 
     def _save_m2m(self):
         super()._save_m2m()

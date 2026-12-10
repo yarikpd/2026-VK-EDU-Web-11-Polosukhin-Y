@@ -2,52 +2,71 @@
 
 **AskVK** — учебный сайт вопросов и ответов на Django и PostgreSQL.
 
-В ДЗ4 добавлены регистрация, вход и выход, редактирование профиля с загрузкой аватара, публикация вопросов с тегами и ответов. Голоса за вопросы и ответы учитываются без перезагрузки страницы. Автор вопроса может отметить правильный ответ.
+- Регистрация, авторизация, профиль, вопросы, ответы, теги и голосование.
+- Кеширование популярных тегов и лучших пользователей через Redis, Celery и Celery Beat.
+- Обновление ответов в реальном времени через Centrifugo.
+- Email-уведомления о новых ответах через Maildev.
+- Полнотекстовый поиск PostgreSQL с GIN-индексом и поисковыми подсказками.
 
-## Подготовка переменных окружения
+## Настройка окружения
 
-Если `.env.local` или `.env.docker` ещё нет, создайте их из примера:
+Создайте отсутствующие файлы конфигурации из примера:
 
 ```sh
 cp .env.example .env.local
 cp .env.example .env.docker
 ```
 
-`.env.local` используется при локальном запуске через Django, `.env.docker` — при запуске через Docker Compose. Замените заглушки `DJANGO_SECRET`, `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD` в обоих файлах.
+Замените заглушки паролей и секретных ключей. При работе с одними и теми же сервисами учётные данные PostgreSQL и Redis, а также ключи Centrifugo должны совпадать в обоих файлах.
 
-Новый секретный ключ можно получить командой:
+| Переменная | .env.local (сервисы из Docker) | .env.docker |
+| --- | --- | --- |
+| POSTGRES_HOST | localhost | askvk_postgres |
+| POSTGRES_PORT | 5430 | 5432 |
+| REDIS_HOST | localhost | askvk_redis |
+| REDIS_PORT | 6380 | 6379 |
+| CENTRIFUGO_HOST | localhost | askvk_centrifugo |
+| CENTRIFUGO_PORT | 8001 | 8000 |
+| CENTRIFUGO_WS_URL | ws://localhost:8001/connection/websocket | /connection/websocket |
+| EMAIL_HOST | localhost | askvk_maildev |
+| EMAIL_PORT | 1025 | 1025 |
+
+Redis DB: 0 — брокер, 1 — кеш, 2 — расписание RedBeat.
+
+## Запуск через Docker Compose
+
+Требуется Docker Compose 2.32.0 или новее.
 
 ```sh
-python3 -c 'import secrets; print(secrets.token_urlsafe(50))'
+docker compose up --build
 ```
 
-## Локальный запуск через Django
+Сайт: [localhost](http://localhost/). Почта: [Maildev](http://localhost:1080/).
 
-Нужны Python 3.14 и доступная PostgreSQL.
+Миграции и сбор статики выполняются автоматически при запуске Django.
 
-### 1. Создать окружение и установить зависимости
+| Сервис | Назначение |
+| --- | --- |
+| askvk_postgres | PostgreSQL |
+| askvk_redis | Брокер, кеш и расписание |
+| askvk_django | Django / Gunicorn |
+| askvk_nginx | HTTP, статика и WebSocket-прокси |
+| askvk_celery_worker | Фоновые задачи |
+| askvk_celery_beat | Периодические задачи |
+| askvk_centrifugo | Real-time обновления |
+| askvk_maildev | Тестовый SMTP-сервер |
+
+Для автоматического перезапуска Django при изменениях используйте `docker compose up --build --watch`.
+
+## Локальный запуск
+
+Требуется Python 3.14. Запустите вспомогательные сервисы:
 
 ```sh
+docker compose up -d --wait askvk_postgres askvk_redis askvk_centrifugo askvk_maildev
 python3.14 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-### 2. Настроить подключение к PostgreSQL
-
-Можно использовать установленную локально PostgreSQL либо запустить только базу из Compose:
-
-```sh
-docker compose up -d --wait askvk-postgres
-```
-
-Если используете PostgreSQL из Compose, укажите в `.env.local` `POSTGRES_HOST=127.0.0.1` и `POSTGRES_PORT=5430`. Имя базы, пользователь и пароль должны совпадать с настройками в `.env.docker`.
-
-Если используется собственная PostgreSQL, вставьте её реальные адрес и порт в `.env.local`.
-
-### 3. Загрузить настройки, применить миграции и запустить сервер
-
-```sh
+pip install -r requirements.txt
 set -a
 . ./.env.local
 set +a
@@ -55,46 +74,20 @@ python manage.py migrate
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Откройте [сайт на порту 8000](http://127.0.0.1:8000/).
-
-## Запуск через Docker Compose
-
-Нужен запущенный Docker Engine с Docker Compose 2.32.0 или новее. Эта версия требуется для действия `restart` в секции `develop.watch`, в том числе при обычном `docker compose up`. В `.env.docker` укажите `POSTGRES_HOST=askvk-postgres` и `POSTGRES_PORT=5432`.
+В двух отдельных терминалах с активированным окружением и загруженным `.env.local` запустите:
 
 ```sh
-docker compose up --build
+celery -A AskVK worker --loglevel=INFO
+celery -A AskVK beat --loglevel=INFO
 ```
 
-После запуска откройте [сайт на порту 80](http://localhost/).
+Сайт: [localhost:8000](http://127.0.0.1:8000/). SDK Centrifugo загружается через CDN.
 
-В Compose три сервиса:
-
-| Сервис | Назначение |
-| --- | --- |
-| `askvk-postgres` | PostgreSQL; подключение с хоста — `localhost:5430` |
-| `askvk_django` | Django через Gunicorn на внутреннем порту 8000 |
-| `nginx` | Принимает HTTP-запросы на порту 80, проксирует их в Django и отдаёт `/static/` и `/media/` |
-
-### Автоматический перезапуск при разработке
-
-Чтобы при изменении Python-кода, шаблонов, статики или `scripts/entry.sh` Compose перезапускал Django и повторно выполнял стартовый скрипт, запустите проект с Watch.
-
-```sh
-docker compose up --build --watch
-```
-
-## Тестовые данные и админка
-
-Локально выполните команды в окружении с загруженным `.env.local` после применения миграций.
-
-```sh
-python manage.py fill_db 2
-python manage.py createsuperuser
-```
-
-Для запущенного проекта в Docker используйте те же команды внутри контейнера Django.
+## Тестовые данные
 
 ```sh
 docker compose exec askvk_django python manage.py fill_db 2
 docker compose exec askvk_django python manage.py createsuperuser
 ```
+
+При локальном запуске используйте те же команды без префикса `docker compose exec askvk_django`.

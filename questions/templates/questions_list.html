@@ -31,7 +31,7 @@
   </div>
 </article>
 {% empty %}
-  <p class="text-body-secondary">Пока нет ни одного вопроса.</p>
+  <p class="text-body-secondary">{% if search_query %}По вашему запросу ничего не найдено.{% else %}Пока нет ни одного вопроса.{% endif %}</p>
 {% endfor %}
 {% include "includes/pagination.html" with label="Страницы вопросов" anchor="" %}
 {% endblock %}

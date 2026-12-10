@@ -1,16 +1,21 @@
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.paginator import InvalidPage, Page, Paginator
+from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
+from django.template.loader import render_to_string
 from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
+from django.views.decorators.cache import never_cache
 from django.views.csrf import csrf_failure as default_csrf_failure
 from django.views.generic import FormView, TemplateView, View
 
 from .forms import AcceptedAnswerForm, AnswerForm, QuestionForm, VoteForm
 from .models import Answer, Question, Tag
+from .tasks import publish_new_answer, send_new_answer_email
 
 
 def paginate(objects_list: list, request: HttpRequest, per_page: int = 10) -> Page:
@@ -30,11 +35,29 @@ class IndexView(TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        questions_list = Question.objects.new(self.request.user)
+        query = self.request.GET.get('q', '').strip()[:150]
+        questions_list = (
+            Question.objects.search(query, self.request.user)
+            if query else Question.objects.new(self.request.user)
+        )
+        context['search_query'] = query
 
         context['page_obj'] = paginate(questions_list, self.request, self.questions_per_page)
 
         return context
+
+
+class SearchSuggestionsView(View):
+    def get(self, request):
+        query = request.GET.get('q', '').strip()[:150]
+        if len(query) < 2:
+            return JsonResponse({'results': []})
+
+        questions = Question.objects.search(query, suggestions=True).only('id', 'title')[:8]
+        return JsonResponse({'results': [
+            {'title': question.title, 'url': question.get_absolute_url()}
+            for question in questions
+        ]})
 
 
 class AskView(LoginRequiredMixin, FormView):
@@ -67,6 +90,7 @@ class QuestionView(FormView):
 
         context.update({
             'question': self.question,
+            'centrifugo_ws_url': settings.CENTRIFUGO_WS_URL,
             'can_mark_answer': self.request.user.pk == self.question.author_id,
             'page_obj': paginate(answers, self.request, self.answers_per_page),
         })
@@ -78,11 +102,36 @@ class QuestionView(FormView):
 
     def form_valid(self, form):
         answer = form.save()
+        transaction.on_commit(
+            lambda: publish_new_answer.delay(answer.question_id, answer.pk),
+            robust=True,
+        )
+        transaction.on_commit(
+            lambda: send_new_answer_email.delay(answer.pk),
+            robust=True,
+        )
         page = Answer.objects.page_for(answer, self.answers_per_page)
         url = self.question.get_absolute_url()
         if page > 1:
             url += f'?page={page}'
         return HttpResponseRedirect(f'{url}#answer-{answer.pk}')
+
+
+@method_decorator(never_cache, name='dispatch')
+class AnswerListView(View):
+    def get(self, request, id):
+        question = get_object_or_404(Question, pk=id)
+        answers = Answer.objects.get_by_question(question, request.user)
+        if request.GET.get('page') != '1':
+            return JsonResponse({'count': answers.count()})
+
+        page_obj = paginate(answers, request, QuestionView.answers_per_page)
+        html = render_to_string('includes/answer_list.html', {
+            'question': question,
+            'can_mark_answer': request.user.pk == question.author_id,
+            'page_obj': page_obj,
+        }, request=request)
+        return JsonResponse({'count': page_obj.paginator.count, 'html': html})
 
 
 class HotView(TemplateView):

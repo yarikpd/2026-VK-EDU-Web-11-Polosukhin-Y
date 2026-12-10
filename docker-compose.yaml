@@ -1,7 +1,7 @@
 services:
-  askvk-postgres:
+  askvk_postgres:
     image: postgres:latest
-    container_name: askvk-postgres
+    container_name: askvk_postgres
     env_file:
       - .env.docker
     environment:
@@ -12,6 +12,32 @@ services:
       - postgres_data:/var/lib/postgresql/data/pgdata
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+
+  askvk_redis:
+    image: redis:8.12.2
+    container_name: askvk_redis
+    env_file:
+      - .env.docker
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    command: >
+      sh -c '
+        mkdir -p /usr/local/etc/redis &&
+        echo "bind 0.0.0.0" > /usr/local/etc/redis/redis.conf &&
+        echo "appendonly yes" >> /usr/local/etc/redis/redis.conf &&
+        echo "appendfsync everysec" >> /usr/local/etc/redis/redis.conf &&
+        echo "user default on >$$REDIS_PASSWORD ~* +@all" > /usr/local/etc/redis/users.acl &&
+        echo "user $$REDIS_USER on >$$REDIS_USER_PASSWORD ~* &* +@all" >> /usr/local/etc/redis/users.acl &&
+        redis-server /usr/local/etc/redis/redis.conf --aclfile /usr/local/etc/redis/users.acl
+      '
+    healthcheck:
+      test: [ "CMD-SHELL", 'redis-cli --user "$$REDIS_USER" -a "$$REDIS_USER_PASSWORD" ping | grep -qx PONG']
       interval: 30s
       timeout: 10s
       retries: 5
@@ -32,8 +58,12 @@ services:
     env_file:
       - .env.docker
     depends_on:
-      askvk-postgres:
+      askvk_postgres:
         condition: service_healthy
+      askvk_redis:
+        condition: service_healthy
+      askvk_maildev:
+        condition: service_started
     develop:
       watch:
         - action: restart
@@ -56,8 +86,50 @@ services:
           path: ./static
     restart: unless-stopped
 
-  nginx:
-    container_name: nginx
+  askvk_celery_worker:
+    container_name: askvk_celery_worker
+    volumes:
+      - ./:/app
+    build:
+      context: .
+      target: development
+    entrypoint: []
+    command: ["celery", "-A", "AskVK", "worker", "--loglevel=INFO", "--concurrency=2"]
+    env_file:
+      - .env.docker
+    depends_on:
+      askvk_postgres:
+        condition: service_healthy
+      askvk_redis:
+        condition: service_healthy
+      askvk_django:
+        condition: service_started
+      askvk_maildev:
+        condition: service_started
+    restart: unless-stopped
+
+  askvk_celery_beat:
+    container_name: askvk_celery_beat
+    volumes:
+      - ./:/app
+    build:
+      context: .
+      target: development
+    entrypoint: [ ]
+    command: [ "celery", "-A", "AskVK", "beat", "--loglevel=INFO" ]
+    env_file:
+      - .env.docker
+    depends_on:
+      askvk_postgres:
+        condition: service_healthy
+      askvk_redis:
+        condition: service_healthy
+      askvk_django:
+        condition: service_started
+    restart: unless-stopped
+
+  askvk_nginx:
+    container_name: askvk_nginx
     build: ./nginx
     volumes:
       - static_data:/static:ro
@@ -67,6 +139,27 @@ services:
       - "80:80"
     depends_on:
       - askvk_django
+      - askvk_centrifugo
+    restart: unless-stopped
+
+  askvk_centrifugo:
+    container_name: askvk_centrifugo
+    image: centrifugo/centrifugo:v6.9.7
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./centrifugo/config.json:/centrifugo/config.json:ro
+    env_file:
+      - .env.docker
+    command: ["centrifugo", "-c", "/centrifugo/config.json"]
+    restart: unless-stopped
+
+  askvk_maildev:
+    container_name: askvk_maildev
+    image: maildev/maildev:3.0.0
+    ports:
+      - "1080:1080"
+      - "1025:1025"
     restart: unless-stopped
 
 volumes:
@@ -74,3 +167,4 @@ volumes:
   django_logs:
   nginx_logs:
   static_data:
+  redis_data:

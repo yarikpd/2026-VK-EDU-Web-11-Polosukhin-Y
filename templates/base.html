@@ -17,8 +17,14 @@
       <div class="container d-flex flex-nowrap align-items-center gap-2 gap-lg-3">
         <a href="{% url 'index' %}" class="navbar-brand text-white fw-bold fs-4">AskVK</a>
         <form class="search-form d-flex gap-2 flex-grow-1" action="{% url 'index' %}" method="get" role="search">
-          <label for="search" class="visually-hidden">Поиск вопросов</label>
-          <input id="search" name="q" type="search" class="form-control" placeholder="Поиск вопросов" maxlength="150">
+          <div class="search-input-wrap position-relative flex-grow-1">
+            <label for="search" class="visually-hidden">Поиск вопросов</label>
+            <input id="search" name="q" type="search" class="form-control" placeholder="Поиск вопросов"
+                   maxlength="150" value="{{ search_query|default:'' }}" autocomplete="off"
+                   data-suggestions-url="{% url 'search_suggestions' %}" aria-controls="search-suggestions">
+            <div id="search-suggestions" class="search-suggestions list-group position-absolute top-100 start-0 end-0 mt-1 shadow" hidden></div>
+            <span id="search-status" class="visually-hidden" role="status"></span>
+          </div>
           <button class="btn btn-outline-secondary" type="submit">Найти</button>
         </form>
         <div class="d-none d-lg-flex align-items-center gap-3 flex-shrink-0">
@@ -104,5 +110,7 @@
     </footer>
     <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'js/app.js' %}" defer></script>
+    <script src="{% static 'js/search.js' %}" defer></script>
+    {% block scripts %}{% endblock %}
   </body>
 </html>

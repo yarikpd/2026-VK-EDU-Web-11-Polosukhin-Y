@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -37,6 +38,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django.contrib.postgres',
     'core.apps.CoreConfig',
     'questions.apps.QuestionsConfig'
 ]
@@ -139,6 +141,59 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": os.environ['EMAIL_HOST'],
+            "port": int(os.environ['EMAIL_PORT']),
+            "use_tls": os.getenv('EMAIL_USE_TLS', 'False') == 'True',
+            "timeout": int(os.getenv('EMAIL_TIMEOUT', '5')),
+        },
     },
 }
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@askvk.local')
+
+# REDIS
+
+REDIS_DB_URL = (
+    f"redis://{quote(os.getenv('REDIS_USER', ''), safe='')}:"
+    f"{quote(os.getenv('REDIS_USER_PASSWORD', ''), safe='')}@"
+    f"{os.getenv('REDIS_HOST')}:{os.getenv('REDIS_PORT')}"
+)
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": f"{REDIS_DB_URL}/{os.getenv('REDIS_CACHE_DB')}",
+        "OPTIONS": {
+            "CLIENT_CLASS": "django_redis.client.DefaultClient",
+        },
+        "TIMEOUT": 60 * 10,
+    }
+}
+
+# Celery
+
+CELERY_BROKER_URL = f"{REDIS_DB_URL}/{os.getenv('REDIS_BROKER_DB')}"
+CELERY_RESULT_BACKEND = f"{REDIS_DB_URL}/{os.getenv('REDIS_BEAT_DB')}"
+CELERY_BEAT_SCHEDULER = 'redbeat.RedBeatScheduler'
+CELERY_REDBEAT_REDIS_URL = f"{REDIS_DB_URL}/{os.getenv('REDIS_BEAT_DB')}"
+CELERY_TIMEZONE = TIME_ZONE
+
+CELERY_BEAT_SCHEDULE = {
+    'refresh-popular-tags': {
+        'task': 'questions.tasks.refresh_popular_tags',
+        'schedule': 60 * 5,
+    },
+    'refresh-popular-members': {
+        'task': 'questions.tasks.refresh_popular_members',
+        'schedule': 60 * 5,
+    },
+}
+
+# Centrifugo
+
+CENTRIFUGO_HOST = os.environ['CENTRIFUGO_HOST']
+CENTRIFUGO_PORT = os.environ['CENTRIFUGO_PORT']
+CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY = os.environ['CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY']
+CENTRIFUGO_HTTP_API_KEY = os.environ['CENTRIFUGO_HTTP_API_KEY']
+CENTRIFUGO_TOKEN_TTL = int(os.getenv('CENTRIFUGO_TOKEN_TTL', '900'))
+CENTRIFUGO_WS_URL = os.getenv("CENTRIFUGO_WS_URL", "/connection/websocket")
