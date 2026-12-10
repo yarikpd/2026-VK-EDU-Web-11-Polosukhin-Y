@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import ObjectDoesNotExist
@@ -5,8 +6,10 @@ from django.core.paginator import InvalidPage, Page, Paginator
 from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
+from django.template.loader import render_to_string
 from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
+from django.views.decorators.cache import never_cache
 from django.views.csrf import csrf_failure as default_csrf_failure
 from django.views.generic import FormView, TemplateView, View
 
@@ -69,6 +72,7 @@ class QuestionView(FormView):
 
         context.update({
             'question': self.question,
+            'centrifugo_ws_url': settings.CENTRIFUGO_WS_URL,
             'can_mark_answer': self.request.user.pk == self.question.author_id,
             'page_obj': paginate(answers, self.request, self.answers_per_page),
         })
@@ -89,6 +93,23 @@ class QuestionView(FormView):
         if page > 1:
             url += f'?page={page}'
         return HttpResponseRedirect(f'{url}#answer-{answer.pk}')
+
+
+@method_decorator(never_cache, name='dispatch')
+class AnswerListView(View):
+    def get(self, request, id):
+        question = get_object_or_404(Question, pk=id)
+        answers = Answer.objects.get_by_question(question, request.user)
+        if request.GET.get('page') != '1':
+            return JsonResponse({'count': answers.count()})
+
+        page_obj = paginate(answers, request, QuestionView.answers_per_page)
+        html = render_to_string('includes/answer_list.html', {
+            'question': question,
+            'can_mark_answer': request.user.pk == question.author_id,
+            'page_obj': page_obj,
+        }, request=request)
+        return JsonResponse({'count': page_obj.paginator.count, 'html': html})
 
 
 class HotView(TemplateView):

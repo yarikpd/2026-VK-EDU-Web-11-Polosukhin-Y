@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load tz %}
+{% load tz static %}
 {% block title %}{{ question.title }} — AskVK{% endblock %}
 {% block content %}
 <h1 class="h3 mb-4">Вопрос</h1>
@@ -19,7 +19,7 @@
     {% if question.details %}<p>{{ question.details|linebreaksbr }}</p>{% endif %}
     <div class="d-flex flex-wrap align-items-center gap-3">
       {% include "includes/vote.html" with post=question action="question_actions:vote_question" %}
-      <a href="#answers">Ответов: {{ question.answers_count }}</a>
+      <a href="#answers" id="answer-count-link">Ответов: {{ question.answers_count }}</a>
       <div class="d-flex flex-wrap gap-1">
         {% for tag in question.tags.all %}
           <a class="badge text-bg-secondary border text-decoration-none" href="{% url 'tag' tag=tag.name %}">{{ tag.name }}</a>
@@ -29,27 +29,19 @@
   </div>
 </article>
 <h2 class="h4 mt-4 mb-3" id="answers">Ответы ({{ question.answers_count }})</h2>
-{% for answer in page_obj %}
-  <article class="card mb-3{% if answer.is_accepted %} border-success{% endif %}" id="answer-{{ answer.pk }}" tabindex="-1">
-    <div class="card-body">
-      <div class="d-flex align-items-center gap-3 mb-3">
-        {% include "includes/avatar.html" with author=answer.author only %}
-        <div>
-          <h3 class="h6 mb-1">{{ answer.author.get_full_name|default:answer.author.username }}</h3>
-          <time class="small text-body-secondary" datetime="{{ answer.created_at|date:'c' }}">{{ answer.created_at|timezone:'Europe/Moscow'|date:"d E Y, H:i" }}</time>
-        </div>
-      </div>
-      <p>{{ answer.text|linebreaksbr }}</p>
-      <div class="d-flex flex-wrap gap-3 align-items-center">
-        {% include "includes/vote.html" with post=answer action="question_actions:vote_answer" %}
-        {% include "includes/accepted_answer.html" %}
-      </div>
-    </div>
-  </article>
-{% empty %}
-  <p class="text-body-secondary">Ответов пока нет.</p>
-{% endfor %}
-{% include "includes/pagination.html" with label="Страницы ответов" anchor="#answers" %}
+<div id="new-answer-alert" class="alert alert-info" role="status" hidden>
+  Появились новые ответы. <a href="{{ question.get_absolute_url }}#answers" class="alert-link">Перейти к первой странице</a>
+</div>
+<div id="answers-list"
+     data-question-id="{{ question.pk }}"
+     data-page="{{ page_obj.number }}"
+     data-count="{{ question.answers_count }}"
+     data-refresh-url="{% url 'question_actions:answers' question.pk %}"
+     data-token-url="{% url 'centrifugo-token' %}"
+     data-ws-url="{{ centrifugo_ws_url }}">
+  {% include "includes/answer_list.html" %}
+</div>
+<p id="realtime-status" class="small text-body-secondary" role="status" hidden></p>
 <section class="card mt-4" id="answer-form">
   <div class="card-body">
     <h2 class="h4">Ваш ответ</h2>
@@ -64,4 +56,9 @@
     {% endif %}
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/centrifuge@5.4.0/dist/centrifuge.js" defer></script>
+<script src="{% static 'js/question-realtime.js' %}" defer></script>
 {% endblock %}
