@@ -7,6 +7,7 @@
 - Обновление ответов в реальном времени через Centrifugo.
 - Email-уведомления о новых ответах через Maildev.
 - Полнотекстовый поиск PostgreSQL с GIN-индексом и поисковыми подсказками.
+- Gunicorn с двумя воркерами, Nginx с gzip, браузерным кешем и proxy_cache.
 
 ## Настройка окружения
 
@@ -19,20 +20,6 @@ cp .env.example .env.docker
 
 Замените заглушки паролей и секретных ключей. При работе с одними и теми же сервисами учётные данные PostgreSQL и Redis, а также ключи Centrifugo должны совпадать в обоих файлах.
 
-| Переменная | .env.local (сервисы из Docker) | .env.docker |
-| --- | --- | --- |
-| POSTGRES_HOST | localhost | askvk_postgres |
-| POSTGRES_PORT | 5430 | 5432 |
-| REDIS_HOST | localhost | askvk_redis |
-| REDIS_PORT | 6380 | 6379 |
-| CENTRIFUGO_HOST | localhost | askvk_centrifugo |
-| CENTRIFUGO_PORT | 8001 | 8000 |
-| CENTRIFUGO_WS_URL | ws://localhost:8001/connection/websocket | /connection/websocket |
-| EMAIL_HOST | localhost | askvk_maildev |
-| EMAIL_PORT | 1025 | 1025 |
-
-Redis DB: 0 — брокер, 1 — кеш, 2 — расписание RedBeat.
-
 ## Запуск через Docker Compose
 
 Требуется Docker Compose 2.32.0 или новее.
@@ -41,20 +28,7 @@ Redis DB: 0 — брокер, 1 — кеш, 2 — расписание RedBeat.
 docker compose up --build
 ```
 
-Сайт: [localhost](http://localhost/). Почта: [Maildev](http://localhost:1080/).
-
 Миграции и сбор статики выполняются автоматически при запуске Django.
-
-| Сервис | Назначение |
-| --- | --- |
-| askvk_postgres | PostgreSQL |
-| askvk_redis | Брокер, кеш и расписание |
-| askvk_django | Django / Gunicorn |
-| askvk_nginx | HTTP, статика и WebSocket-прокси |
-| askvk_celery_worker | Фоновые задачи |
-| askvk_celery_beat | Периодические задачи |
-| askvk_centrifugo | Real-time обновления |
-| askvk_maildev | Тестовый SMTP-сервер |
 
 Для автоматического перезапуска Django при изменениях используйте `docker compose up --build --watch`.
 
@@ -91,3 +65,21 @@ docker compose exec askvk_django python manage.py createsuperuser
 ```
 
 При локальном запуске используйте те же команды без префикса `docker compose exec askvk_django`.
+
+## Веб-серверы
+
+- [WSGI-демо](http://localhost:8081/) выводит GET и POST параметры без Django.
+- [Статический документ](http://localhost/sample.html) отдаётся напрямую Nginx.
+- Загруженные файлы доступны по `/uploads/`; прежние URL `/media/` также работают через Nginx.
+- Конфиги: `gunicorn.conf.py`, `wsgi_demo/gunicorn.conf.py`, `nginx/default.conf`.
+- Proxy cache используется только для публичного тестового маршрута `/benchmark/cached`.
+
+```sh
+curl 'http://localhost:8081/?q=python' -d 'name=Ivan&tag=web'
+curl -i http://localhost/benchmark/cached
+curl -i http://localhost/benchmark/cached
+python3 -m unittest wsgi_demo.tests
+python3 benchmarks/run.py
+```
+
+Подробности и результаты тестирования: [benchmarks/README.md](benchmarks/README.md).
